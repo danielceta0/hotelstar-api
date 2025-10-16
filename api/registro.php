@@ -1,51 +1,43 @@
 <?php
-header('Content-Type: application/json');
+header("Content-Type: application/json; charset=UTF-8");
+include_once __DIR__ . "/config/database.php";
 
-include 'config/database.php';
+// Leer los datos del cuerpo (JSON o POST)
+$input = file_get_contents("php://input");
+$datos = json_decode($input, true);
 
-if ($_SERVER['REQUEST_METHOD'] != 'POST') {
-    echo json_encode(['error' => 'Use POST']);
+$usuario = $datos["usuario"] ?? $_POST["usuario"] ?? '';
+$contrasena = $datos["contrasena"] ?? $_POST["contrasena"] ?? '';
+
+// Validar campos
+if (empty($usuario) || empty($contrasena)) {
+    echo json_encode(["exito" => false, "mensaje" => "Faltan datos en el formulario"]);
     exit;
 }
 
-$datos = json_decode(file_get_contents('php://input'), true);
+// Conectar a la base de datos
+$conn = conectarDB();
 
-if (!isset($datos['usuario']) || !isset($datos['correo']) || !isset($datos['clave'])) {
-    echo json_encode([
-        'exito' => false,
-        'mensaje' => 'Faltan datos'
-    ]);
+// Verificar si el usuario ya existe
+$checkQuery = "SELECT * FROM usuarios WHERE usuario = '$usuario'";
+$checkResult = $conn->query($checkQuery);
+
+if ($checkResult->num_rows > 0) {
+    echo json_encode(["exito" => false, "mensaje" => "⚠️ El usuario ya está registrado"]);
     exit;
 }
 
-// LIMPIAR DATOS
-$usuario = trim($datos['usuario']);
-$correo = trim($datos['correo']);
-$clave = md5($datos['clave']); // Encriptar
+// Encriptar contraseña antes de guardar
+$hash = password_hash($contrasena, PASSWORD_DEFAULT);
 
-// VERIFICAR SI YA EXISTE
-$verificar = $conexion->prepare("SELECT id FROM usuario WHERE usuario = ? OR correo = ?");
-$verificar->execute([$usuario, $correo]);
+// Insertar nuevo usuario
+$query = "INSERT INTO usuarios (usuario, contrasena) VALUES ('$usuario', '$hash')";
 
-if ($verificar->rowCount() > 0) {
-    echo json_encode([
-        'exito' => false,
-        'mensaje' => 'Usuario o correo ya existe'
-    ]);
-    exit;
-}
-
-// GUARDAR NUEVO USUARIO
-$guardar = $conexion->prepare("INSERT INTO usuario (usuario, correo, clave) VALUES (?, ?, ?)");
-if ($guardar->execute([$usuario, $correo, $clave])) {
-    echo json_encode([
-        'exito' => true,
-        'mensaje' => 'Usuario registrado correctamente'
-    ]);
+if ($conn->query($query) === TRUE) {
+    echo json_encode(["exito" => true, "mensaje" => "✅ Registro exitoso"]);
 } else {
-    echo json_encode([
-        'exito' => false,
-        'mensaje' => 'Error al registrar'
-    ]);
+    echo json_encode(["exito" => false, "mensaje" => "Error al registrar el usuario: " . $conn->error]);
 }
+
+$conn->close();
 ?>

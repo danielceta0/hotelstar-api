@@ -1,80 +1,40 @@
 <?php
-/**
- * Servicio de Login - HotelStar API
- * Autentica usuarios del sistema hotelero
- */
+header("Content-Type: application/json; charset=UTF-8");
+include_once __DIR__ . "/config/database.php";
 
-// Headers JSON y CORS
-header('Content-Type: application/json; charset=utf-8');
-header('Access-Control-Allow-Origin: *');
-header('Access-Control-Allow-Methods: POST');
-header('Access-Control-Allow-Headers: Content-Type');
+// Leer datos recibidos (JSON o POST)
+$input = file_get_contents("php://input");
+$datos = json_decode($input, true);
 
-// Incluir conexión
-require_once 'config/database.php';
+$usuario = $datos["usuario"] ?? $_POST["usuario"] ?? '';
+$contrasena = $datos["contrasena"] ?? $_POST["contrasena"] ?? '';
 
-// Solo permitir POST
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    http_response_code(405);
-    echo json_encode([
-        'exito' => false,
-        'mensaje' => 'Método no permitido. Use POST'
-    ]);
+// Validar campos
+if (empty($usuario) || empty($contrasena)) {
+    echo json_encode(["exito" => false, "mensaje" => "Faltan usuario o contraseña"]);
     exit;
 }
 
-// Obtener datos JSON
-$datos = json_decode(file_get_contents('php://input'), true);
+// Conectar a la base de datos
+$conn = conectarDB();
 
-if (!$datos || !isset($datos['usuario']) || !isset($datos['clave'])) {
-    http_response_code(400);
-    echo json_encode([
-        'exito' => false,
-        'mensaje' => 'Faltan usuario o contraseña'
-    ]);
+// Buscar usuario
+$query = "SELECT * FROM usuarios WHERE usuario = '$usuario'";
+$result = $conn->query($query);
+
+if ($result->num_rows == 0) {
+    echo json_encode(["exito" => false, "mensaje" => "Usuario no encontrado"]);
     exit;
 }
 
-// Limpiar y procesar datos
-$nombre_usuario = limpiar($datos['usuario']);
-$clave = md5($datos['clave']); // Encriptar con MD5
+$usuarioDB = $result->fetch_assoc();
 
-try {
-    // Buscar usuario por nombre o correo
-    $consulta = $conexion->prepare("
-        SELECT id, usuario, correo, clave 
-        FROM usuario 
-        WHERE (usuario = ? OR correo = ?) AND clave = ?
-    ");
-    $consulta->execute([$nombre_usuario, $nombre_usuario, $clave]);
-    $usuario_encontrado = $consulta->fetch();
-    
-    if ($usuario_encontrado) {
-        // ¡LOGIN EXITOSO!
-        echo json_encode([
-            'exito' => true,
-            'mensaje' => 'Autenticación satisfactoria',
-            'datos' => [
-                'id' => $usuario_encontrado['id'],
-                'usuario' => $usuario_encontrado['usuario'],
-                'correo' => $usuario_encontrado['correo']
-            ],
-            'timestamp' => date('Y-m-d H:i:s')
-        ]);
-    } else {
-        // Credenciales incorrectas
-        http_response_code(401);
-        echo json_encode([
-            'exito' => false,
-            'mensaje' => 'Error en la autenticación. Verifique usuario y contraseña'
-        ]);
-    }
-    
-} catch (Exception $e) {
-    http_response_code(500);
-    echo json_encode([
-        'exito' => false,
-        'mensaje' => 'Error interno del servidor'
-    ]);
+// Verificar la contraseña (usando la columna correcta: 'contrasena')
+if (password_verify($contrasena, $usuarioDB["contrasena"])) {
+    echo json_encode(["exito" => true, "mensaje" => "✅ Inicio de sesión exitoso"]);
+} else {
+    echo json_encode(["exito" => false, "mensaje" => "Contraseña incorrecta"]);
 }
+
+$conn->close();
 ?>
